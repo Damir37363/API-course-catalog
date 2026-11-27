@@ -15,12 +15,14 @@ from strawberry.extensions import (
     QueryDepthLimiter,
 )
 from strawberry.fastapi import BaseContext, GraphQLRouter
+from strawberry.permission import BasePermission
 from strawberry.types import Info
 
 import services
+from auth import can_access_student, get_optional_user
 from config import settings
 from db import get_db
-from models import Course, Enrollment, Student
+from models import Course, Enrollment, Student, User
 
 
 def check_limit(limit: int) -> int:
@@ -39,7 +41,14 @@ def parse_id(value: strawberry.ID) -> int:
 def should_mask(error: GraphQLError) -> bool:
     """Hide unexpected exceptions; our GraphQLError and query errors stay visible."""
     original = error.original_error
-    return original is not None and not isinstance(original, GraphQLError)
+    if original is None or isinstance(original, GraphQLError):
+        return False
+    # permission errors raised by Strawberry carry our own message: keep them visible
+    if isinstance(original, PermissionError) or type(original).__module__.startswith(
+        "strawberry"
+    ):
+        return False
+    return True
 
 
 def batch_loader(db: Session, column, many: bool = False) -> DataLoader:
@@ -61,17 +70,52 @@ def batch_loader(db: Session, column, many: bool = False) -> DataLoader:
 class Context(BaseContext):
     """Created per request: the session and loaders don't outlive the request."""
 
-    def __init__(self, db: Session):
+    def __init__(self, db: Session, user: User | None):
         super().__init__()
         self.db = db
+        self.user = user
         self.course = batch_loader(db, Course.id)
         self.student = batch_loader(db, Student.id)
         self.enrollments_of_course = batch_loader(db, Enrollment.course_id, many=True)
         self.enrollments_of_student = batch_loader(db, Enrollment.student_id, many=True)
 
 
-def get_context(db: Annotated[Session, Depends(get_db)]) -> Context:
-    return Context(db)
+def get_context(
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User | None, Depends(get_optional_user)],
+) -> Context:
+    # a bad token fails inside get_optional_user: the whole request gets HTTP 401
+    return Context(db, user)
+
+
+class IsAuthenticated(BasePermission):
+    message = "Authentication required"
+
+    def has_permission(self, source, info: Info, **kwargs) -> bool:
+        return info.context.user is not None
+
+
+class IsAdmin(BasePermission):
+    message = "Admin role required"
+
+    def has_permission(self, source, info: Info, **kwargs) -> bool:
+        user = info.context.user
+        return user is not None and user.role == "admin"
+
+
+class IsSelfOrAdmin(BasePermission):
+    message = "Not allowed to read this field"
+
+    def has_permission(self, source, info: Info, **kwargs) -> bool:
+        user = info.context.user
+        return user is not None and can_access_student(user, int(source.id))
+
+
+@strawberry.type(name="User")
+class UserType:
+    id: strawberry.ID
+    email: str
+    role: str
 
 
 @strawberry.type(name="Course")
@@ -93,7 +137,8 @@ class CourseType:
 class StudentType:
     id: strawberry.ID
     name: str
-    email: str
+    # nullable: a denied field becomes null and does not null the whole parent
+    email: str | None = strawberry.field(permission_classes=[IsSelfOrAdmin])
 
     @strawberry.field
     async def enrollments(self, info: Info) -> list["EnrollmentType"]:
@@ -118,6 +163,10 @@ class EnrollmentType:
 
 @strawberry.type
 class Query:
+    @strawberry.field(permission_classes=[IsAuthenticated])
+    def me(self, info: Info) -> UserType | None:
+        return info.context.user
+
     @strawberry.field
     def courses(
         self, info: Info, is_elective: bool | None = None, limit: int = 20
@@ -131,7 +180,7 @@ class Query:
     def course(self, info: Info, id: strawberry.ID) -> CourseType | None:
         return info.context.db.get(Course, id)
 
-    @strawberry.field
+    @strawberry.field(permission_classes=[IsAdmin])
     def students(self, info: Info, limit: int = 20) -> list[StudentType]:
         stmt = select(Student).order_by(Student.id).limit(check_limit(limit))
         return info.context.db.scalars(stmt).all()

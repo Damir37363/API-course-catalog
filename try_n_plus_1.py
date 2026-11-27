@@ -1,6 +1,15 @@
 import httpx
 
-URL = "http://localhost:8000/graphql"
+BASE = "http://localhost:8000"
+URL = BASE + "/graphql"
+
+# Query.students is admin-only now: log in as the admin
+login = httpx.post(
+    BASE + "/auth/login",
+    data={"username": "admin@example.com", "password": "admin-demo-password"},
+)
+login.raise_for_status()
+HEADERS = {"Authorization": f"Bearer {login.json()['access_token']}"}
 
 QUERIES = [
     (
@@ -13,8 +22,9 @@ QUERIES = [
     ),
 ]
 
+# SQL queries = 1 (db.get(User, id) for the token) + the data queries
 for title, query in QUERIES:
-    response = httpx.post(URL, json={"query": query})
+    response = httpx.post(URL, json={"query": query}, headers=HEADERS)
     response.raise_for_status()
     rows = len(next(iter(response.json()["data"].values())))
     queries = response.headers["x-sql-queries"]
