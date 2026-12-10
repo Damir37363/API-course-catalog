@@ -154,10 +154,13 @@ Deliberately not closed:
 - **Making protected GraphQL fields nullable (`str | None`) and attaching permissions to type fields rather than root queries:** In GraphQL, an authorization failure on a non-nullable (`!`) field propagates upward and nulls out the nearest nullable parent—or the entire `data` object—destroying allowed fields like `Student.name` (Experiment 6b). Attaching `IsSelfOrAdmin` directly to `StudentType.email` ensures the policy executes regardless of the query traversal path (`student(id)`, `students`, or `enrollments -> student`), whereas guarding only `Query.students` leaves nested paths exposed (Experiment 6a).
 - **Using `proxy.ts` only for an optimistic cookie check while placing `verifySession()` in the Data Access Layer:** `proxy.ts` executes before rendering without calling the API and only checks `request.cookies.has("session")`, so any fabricated cookie (`session=forged.token.value`) passes right through it (Experiment 7). Because routing-layer checks can be bypassed (as demonstrated by Next.js CVE-2025-29927) and Server Actions are publicly callable POST endpoints, real cryptographic and database verification must live next to the data in `verifySession()`.
 
-
 ## Bonus
 
 - **Task 1 (Closed by default):** `APIRouter(dependencies=[Depends(get_current_user)])` automatically rejects unauthenticated requests (`401`) for every attached route without per-endpoint boilerplate. Routes that modify state or expose user-specific records (`POST /courses/{course_id}/like`, `POST /students`, `GET /students/{student_id}`, `GET /students/{student_id}/enrollments`) belong inside this router, while the public catalog (`GET /`, `GET /courses`, `GET /courses/{course_id}`, `GET /stats/courses`) stays outside.
+
+- **Task 2 (Transparent hash upgrade):** `password_hash.verify_and_update()` upgraded Daniyar's outdated hash (`m=1024,t=1,p=1`) to the current Argon2id baseline (`m=65536,t=3,p=4`) on login without touching the database on failed attempts. The upgrade can only happen at login because that is the sole moment the server has the plaintext password; accounts that never log in retain old hashes until their next login or a forced password reset.
+
+
 ---
 
 ## Earlier labs
