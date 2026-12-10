@@ -73,3 +73,4 @@ class User(Base):
     student_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("students.id", ondelete="SET NULL"), unique=True
     )
+    token_version: Mapped[int] = mapped_column(server_default=text("0"))

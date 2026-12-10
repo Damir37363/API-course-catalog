@@ -160,6 +160,7 @@ Deliberately not closed:
 
 - **Task 2 (Transparent hash upgrade):** `password_hash.verify_and_update()` upgraded Daniyar's outdated hash (`m=1024,t=1,p=1`) to the current Argon2id baseline (`m=65536,t=3,p=4`) on login without touching the database on failed attempts. The upgrade can only happen at login because that is the sole moment the server has the plaintext password; accounts that never log in retain old hashes until their next login or a forced password reset.
 
+- **Task 3 (Global token revocation):** Storing `token_version` in `users` and embedding `ver` in the JWT allows `POST /auth/logout-all` to invalidate all active tokens of a user immediately with zero extra database queries (since `get_optional_user` already loads the `User` row). It guarantees global revocation across all devices, though it cannot revoke a single device's token independently; on the frontend, the “Log out” button would call `POST /auth/logout-all` before deleting the `session` cookie.
 
 ---
 

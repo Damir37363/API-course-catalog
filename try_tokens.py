@@ -12,7 +12,7 @@ now = datetime.now(timezone.utc)
 
 
 def claims(**changes):
-    base = {"sub": "2", "iss": ISSUER, "iat": now, "exp": now + timedelta(minutes=15)}
+    base = {"sub": "2", "ver": 0, "iss": ISSUER, "iat": now, "exp": now + timedelta(minutes=15)}
     base.update(changes)
     return {k: v for k, v in base.items() if v is not None}
 
@@ -23,7 +23,7 @@ def none_alg_token() -> str:
 
 # (description, token, expected status)
 CASES = [
-    ("valid token", create_access_token(2), 200),
+    ("valid token", create_access_token(2, 0), 200),
     ("expired token", jwt.encode(claims(exp=now - timedelta(minutes=1)), KEY, ALGORITHM), 401),
     ("signed with another key", jwt.encode(claims(), "x" * 32, ALGORITHM), 401),
     ("alg = none", none_alg_token(), 401),

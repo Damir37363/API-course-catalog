@@ -15,10 +15,11 @@ ALGORITHM = "HS256"
 ISSUER = "course-catalog-api"
 
 
-def create_access_token(user_id: int) -> str:
+def create_access_token(user_id: int, version: int) -> str:
     now = datetime.now(timezone.utc)
     claims = {
-        "sub": str(user_id),  # the sub claim must be a string
+        "sub": str(user_id),
+        "ver": version,
         "iss": ISSUER,
         "iat": now,
         "exp": now + timedelta(minutes=settings.access_token_minutes),
@@ -26,7 +27,8 @@ def create_access_token(user_id: int) -> str:
     return jwt.encode(claims, settings.secret_key, algorithm=ALGORITHM)
 
 
-def read_access_token(token: str) -> int:
+def read_access_token(token: str) -> tuple[int, int]:
+    """Returns (user_id, token_version) or raises jwt.InvalidTokenError."""
     claims = jwt.decode(
         token,
         settings.secret_key,
@@ -35,6 +37,6 @@ def read_access_token(token: str) -> int:
         options={"require": ["exp", "sub", "iss"]},
     )
     try:
-        return int(claims["sub"])
-    except ValueError:
-        raise jwt.InvalidTokenError("sub is not a user id") from None
+        return int(claims["sub"]), int(claims["ver"])
+    except (KeyError, ValueError):
+        raise jwt.InvalidTokenError("sub or ver is not valid") from None
